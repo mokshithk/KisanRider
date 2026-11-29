@@ -76,6 +76,94 @@ def log_activity(
     return audit
 
 
+def _apply_status_filter(query, column, status_filter: Optional[str]):
+    """Filter query by single or comma-separated status values (case-insensitive)."""
+    if not status_filter or not status_filter.strip() or status_filter.strip().lower() == "all":
+        return query
+    statuses = [s.strip().upper() for s in status_filter.split(",") if s.strip()]
+    if len(statuses) == 1:
+        return query.filter(column == statuses[0])
+    if statuses:
+        return query.filter(column.in_(statuses))
+    return query
+
+
+def _compute_settlement_financial_summary(db: Session) -> Dict[str, Any]:
+    """Aggregate settlement GMV, 2% platform revenue, farmer payouts, and driver fares."""
+    rows = (
+        db.query(
+            models.Settlement.status,
+            func.count(models.Settlement.id),
+            func.coalesce(func.sum(models.Settlement.gross_amount), 0.0),
+            func.coalesce(func.sum(models.Settlement.platform_fee), 0.0),
+            func.coalesce(func.sum(models.Settlement.net_payout), 0.0),
+            func.coalesce(
+                func.sum(func.coalesce(models.Settlement.rider_fare, models.Settlement.total_payout)),
+                0.0,
+            ),
+            func.coalesce(func.sum(models.Settlement.total_payout), 0.0),
+        )
+        .group_by(models.Settlement.status)
+        .all()
+    )
+
+    def _empty_bucket() -> Dict[str, Any]:
+        return {
+            "count": 0,
+            "gross_trade_value": 0.0,
+            "platform_revenue": 0.0,
+            "farmer_payouts": 0.0,
+            "driver_payouts": 0.0,
+            "total_payout_volume": 0.0,
+        }
+
+    by_status = {"paid": _empty_bucket(), "pending": _empty_bucket()}
+    totals = _empty_bucket()
+
+    for status_val, cnt, gmv, fee, farmer_net, driver_fare, payout_vol in rows:
+        vals = (
+            int(cnt or 0),
+            float(gmv or 0.0),
+            float(fee or 0.0),
+            float(farmer_net or 0.0),
+            float(driver_fare or 0.0),
+            float(payout_vol or 0.0),
+        )
+        keys = (
+            "count",
+            "gross_trade_value",
+            "platform_revenue",
+            "farmer_payouts",
+            "driver_payouts",
+            "total_payout_volume",
+        )
+        for k, v in zip(keys, vals):
+            totals[k] += v
+
+        key = (status_val or "").strip().upper()
+        bucket_name = "paid" if key == "PAID" else "pending" if key == "PENDING" else None
+        if bucket_name:
+            for k, v in zip(keys, vals):
+                by_status[bucket_name][k] += v
+
+    float_keys = (
+        "gross_trade_value",
+        "platform_revenue",
+        "farmer_payouts",
+        "driver_payouts",
+        "total_payout_volume",
+    )
+    for bucket in (totals, by_status["paid"], by_status["pending"]):
+        for k in float_keys:
+            bucket[k] = round(bucket[k], 2)
+
+    return {
+        **totals,
+        "paid": by_status["paid"],
+        "pending": by_status["pending"],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Pydantic Schemas
 # ---------------------------------------------------------------------------
@@ -276,10 +364,8 @@ def get_dashboard_stats(
         or 0
     )
 
-    total_payout_volume = (
-        db.query(func.coalesce(func.sum(models.Settlement.total_payout), 0.0)).scalar()
-        or 0.0
-    )
+    financial_summary = _compute_settlement_financial_summary(db)
+    total_payout_volume = financial_summary["total_payout_volume"]
 
     # 2. Trip status distribution
     trip_statuses_raw = (
@@ -426,7 +512,12 @@ def get_dashboard_stats(
             "active_pools": active_pools,
             "pending_settlements": pending_settlements,
             "total_payout_volume": round(float(total_payout_volume), 2),
+            "gross_trade_value": financial_summary["gross_trade_value"],
+            "platform_revenue": financial_summary["platform_revenue"],
+            "farmer_payouts": financial_summary["farmer_payouts"],
+            "driver_payouts": financial_summary["driver_payouts"],
         },
+        "financial_summary": financial_summary,
         "charts": {
             "monthly_transportation": monthly_transportation,
             "trip_status_distribution": trip_status_distribution,
@@ -1017,8 +1108,7 @@ def list_trips(
         )
     )
 
-    if status_filter and status_filter.strip() and status_filter.lower() != "all":
-        query = query.filter(models.Trip.status == status_filter.strip().upper())
+    query = _apply_status_filter(query, models.Trip.status, status_filter)
 
     if search and search.strip():
         term = f"%{search.strip().lower()}%"
@@ -1221,8 +1311,7 @@ def list_farmer_pools(
     if district and district.strip() and district.lower() not in ("all", "all karnataka"):
         query = query.filter(func.lower(Pool.dropoff_district) == district.strip().lower())
 
-    if status_filter and status_filter.strip() and status_filter.lower() != "all":
-        query = query.filter(Pool.status == status_filter.strip().upper())
+    query = _apply_status_filter(query, Pool.status, status_filter)
 
     total_count = query.count()
     offset = (page - 1) * limit
@@ -1418,8 +1507,7 @@ def list_settlements(
         )
     )
 
-    if status_filter and status_filter.strip() and status_filter.lower() != "all":
-        query = query.filter(models.Settlement.status == status_filter.strip().upper())
+    query = _apply_status_filter(query, models.Settlement.status, status_filter)
 
     if farmer_id:
         query = query.filter(models.Settlement.farmer_id == farmer_id)
@@ -1448,11 +1536,11 @@ def list_settlements(
             "rider_name": rider.full_name if rider else "Rider",
             "crop_name": s.crop_name or "Produce",
             "quantity_kg": s.quantity_kg,
-            "gross_amount": s.gross_amount or 0.0,
-            "platform_fee": s.platform_fee or 0.0,
-            "rider_fare": s.rider_fare or 0.0,
-            "net_payout": s.net_payout or s.total_payout,
-            "total_payout": s.total_payout,
+            "gross_amount": round(float(s.gross_amount or 0.0), 2),
+            "platform_fee": round(float(s.platform_fee or 0.0), 2),
+            "rider_fare": round(float(s.rider_fare if s.rider_fare is not None else (s.total_payout or 0.0)), 2),
+            "net_payout": round(float(s.net_payout or 0.0), 2),
+            "total_payout": round(float(s.total_payout or 0.0), 2),
             "rate_per_kg": s.rate_per_kg,
             "rate_source": s.rate_source,
             "payment_reference": s.payment_reference,
@@ -1468,6 +1556,7 @@ def list_settlements(
         "page": page,
         "limit": limit,
         "total_pages": (total_count + limit - 1) // limit if total_count > 0 else 1,
+        "summary": _compute_settlement_financial_summary(db),
     }
 
 
@@ -1497,11 +1586,11 @@ def get_settlement_detail(
             "base_fare": s.base_fare,
             "distance_fare": s.distance_fare,
             "weight_surcharge": s.weight_surcharge,
-            "gross_amount": s.gross_amount,
-            "rider_fare": s.rider_fare,
-            "platform_fee": s.platform_fee,
-            "net_payout": s.net_payout,
-            "total_payout": s.total_payout,
+            "gross_amount": round(float(s.gross_amount or 0.0), 2),
+            "rider_fare": round(float(s.rider_fare if s.rider_fare is not None else (s.total_payout or 0.0)), 2),
+            "platform_fee": round(float(s.platform_fee or 0.0), 2),
+            "net_payout": round(float(s.net_payout or 0.0), 2),
+            "total_payout": round(float(s.total_payout or 0.0), 2),
             "rate_per_kg": s.rate_per_kg,
             "rate_source": s.rate_source,
             "payment_reference": s.payment_reference,

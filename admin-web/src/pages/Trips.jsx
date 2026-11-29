@@ -11,8 +11,11 @@ import DataTable from '../components/common/DataTable';
 import Badge from '../components/common/Badge';
 import ConfirmationModal from '../components/common/ConfirmationModal';
 import DetailModal from '../components/common/DetailModal';
+import { useStatusFilterParam } from '../utils/urlFilters';
 
 export default function Trips() {
+  const { statusFilter, setStatusFilter: handleStatusChange } = useStatusFilterParam();
+
   const [trips, setTrips] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -21,7 +24,6 @@ export default function Trips() {
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Detail Modal
   const [selectedTrip, setSelectedTrip] = useState(null);
@@ -242,14 +244,17 @@ export default function Trips() {
         <div className="flex items-center space-x-3">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => handleStatusChange(e.target.value)}
             className="text-xs rounded-lg border border-surface-border px-3 py-2 bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-forest/20 focus:border-forest transition-all"
           >
             <option value="ALL">All Trip Statuses</option>
+            <option value="DELIVERED,COMPLETED">Completed / Delivered</option>
             <option value="DRIVER_ASSIGNED">Driver Assigned</option>
             <option value="ACCEPTED">Accepted</option>
+            <option value="PICKED_UP">Picked Up</option>
             <option value="IN_TRANSIT">In Transit</option>
             <option value="DELIVERED">Delivered</option>
+            <option value="MISSED">Missed</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
 

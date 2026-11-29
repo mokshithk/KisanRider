@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Users,
   Truck,
@@ -29,10 +30,12 @@ import {
 import { adminService } from '../services/adminService';
 import StatCard from '../components/common/StatCard';
 import Badge from '../components/common/Badge';
+import { formatInr, buildFinancialCards } from '../utils/financials';
 
 const PIE_COLORS = ['#173D2C', '#23533D', '#0284C7', '#10B981', '#F59E0B', '#EF4444', '#64748B'];
 
 export default function Dashboard() {
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -82,11 +85,79 @@ export default function Dashboard() {
     );
   }
 
-  const { cards, charts, recent } = data || {
+  const { cards, financial_summary: financialSummary, charts, recent } = data || {
     cards: {},
+    financial_summary: {},
     charts: {},
     recent: {},
   };
+
+  const completionPct =
+    cards.total_trips > 0
+      ? Math.round((cards.completed_trips / cards.total_trips) * 100)
+      : 0;
+
+  const operationalCards = [
+    {
+      title: 'Total Farmers',
+      value: cards.total_farmers ?? 0,
+      subtitle: 'Registered producer accounts',
+      icon: Users,
+      to: '/farmers',
+    },
+    {
+      title: 'Total Riders',
+      value: cards.total_riders ?? 0,
+      subtitle: 'Registered transport vehicles',
+      icon: Truck,
+      to: '/riders',
+    },
+    {
+      title: 'Transport Requests',
+      value: cards.total_requests ?? 0,
+      subtitle: 'Farm-gate harvest dispatches',
+      icon: PackageCheck,
+      to: '/transport-requests',
+    },
+    {
+      title: 'Total Trips',
+      value: cards.total_trips ?? 0,
+      subtitle: 'Freight journeys scheduled',
+      icon: Navigation,
+      to: '/trips',
+    },
+    {
+      title: 'Completed Trips',
+      value: cards.completed_trips ?? 0,
+      subtitle: 'Delivered to APMC Mandis',
+      icon: CheckCircle,
+      badge: `${completionPct}% completion`,
+      to: '/trips?status=DELIVERED,COMPLETED',
+    },
+    {
+      title: 'Active Pools',
+      value: cards.active_pools ?? 0,
+      subtitle: 'Open or in-progress freight pools',
+      icon: Layers,
+      to: '/pools?status=OPEN,DRIVER_ASSIGNED,LOCKED,IN_PROGRESS',
+    },
+    {
+      title: 'Pending Settlements',
+      value: cards.pending_settlements ?? 0,
+      subtitle: 'Awaiting final reconciliation',
+      icon: CircleDollarSign,
+      to: '/settlements?status=PENDING',
+    },
+    {
+      title: 'Total Payout Volume',
+      value: formatInr(cards.total_payout_volume),
+      subtitle: 'Driver freight fares across settlements',
+      icon: IndianRupee,
+      to: '/settlements',
+    },
+  ];
+
+  const financialCards = buildFinancialCards(financialSummary, cards);
 
   return (
     <div className="space-y-6">
@@ -110,63 +181,54 @@ export default function Dashboard() {
         </button>
       </div>
 
-      {/* 8 Primary Cards Grid */}
+      {/* 8 Primary Operational Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Total Farmers"
-          value={cards.total_farmers ?? 0}
-          subtitle="Registered producer accounts"
-          icon={Users}
-        />
-        <StatCard
-          title="Total Riders"
-          value={cards.total_riders ?? 0}
-          subtitle="Registered transport vehicles"
-          icon={Truck}
-        />
-        <StatCard
-          title="Transport Requests"
-          value={cards.total_requests ?? 0}
-          subtitle="Farm-gate harvest dispatches"
-          icon={PackageCheck}
-        />
-        <StatCard
-          title="Total Trips"
-          value={cards.total_trips ?? 0}
-          subtitle="Freight journeys scheduled"
-          icon={Navigation}
-        />
-        <StatCard
-          title="Completed Trips"
-          value={cards.completed_trips ?? 0}
-          subtitle="Delivered to APMC Mandis"
-          icon={CheckCircle}
-          badge={`${
-            cards.total_trips > 0
-              ? Math.round((cards.completed_trips / cards.total_trips) * 100)
-              : 0
-          }% completion`}
-        />
-        <StatCard
-          title="Active Pools"
-          value={cards.active_pools ?? 0}
-          subtitle="Open or in-progress freight pools"
-          icon={Layers}
-        />
-        <StatCard
-          title="Pending Settlements"
-          value={cards.pending_settlements ?? 0}
-          subtitle="Awaiting final reconciliation"
-          icon={CircleDollarSign}
-        />
-        <StatCard
-          title="Total Payout Volume"
-          value={`₹${(cards.total_payout_volume || 0).toLocaleString('en-IN', {
-            maximumFractionDigits: 2,
-          })}`}
-          subtitle="Gross driver & farmer transactions"
-          icon={IndianRupee}
-        />
+        {operationalCards.map((card) => (
+          <StatCard
+            key={card.title}
+            title={card.title}
+            value={card.value}
+            subtitle={card.subtitle}
+            icon={card.icon}
+            badge={card.badge}
+            onClick={() => navigate(card.to)}
+          />
+        ))}
+      </div>
+
+      {/* Financial & Revenue Breakdown Section */}
+      <div className="space-y-3 pt-1">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1">
+          <div>
+            <h3 className="text-sm font-bold tracking-tight text-text-primary">
+              Financial &amp; Revenue Breakdown
+            </h3>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Click any card to inspect the settlement ledger breakdown (GMV = Farmer Payouts + Driver Fares + 2% Platform Revenue)
+            </p>
+          </div>
+          {financialSummary?.count > 0 && (
+            <span className="text-[11px] font-medium text-text-secondary">
+              Across {financialSummary.count} settlements ({financialSummary.paid?.count || 0} paid • {financialSummary.pending?.count || 0} pending)
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {financialCards.map((card) => (
+            <StatCard
+              key={card.key}
+              title={card.title}
+              value={card.value}
+              subtitle={card.subtitle}
+              secondaryText={card.secondaryText}
+              icon={card.icon}
+              badge={card.badge}
+              accent={card.accent}
+              onClick={() => navigate(`/settlements?metric=${card.key}`)}
+            />
+          ))}
+        </div>
       </div>
 
       {/* Visual Analytics / Charts */}
