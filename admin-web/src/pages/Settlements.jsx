@@ -11,16 +11,25 @@ import { adminService } from '../services/adminService';
 import DataTable from '../components/common/DataTable';
 import Badge from '../components/common/Badge';
 import DetailModal from '../components/common/DetailModal';
+import StatCard from '../components/common/StatCard';
+import { formatInr, buildFinancialCards } from '../utils/financials';
+import { useStatusFilterParam } from '../utils/urlFilters';
 
 export default function Settlements() {
+  const {
+    statusFilter,
+    setStatusFilter: handleStatusChange,
+    searchParams,
+    setSearchParams,
+  } = useStatusFilterParam();
+  const activeMetric = (searchParams.get('metric') || '').toLowerCase();
+
   const [settlements, setSettlements] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
-
-  // Filters
-  const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Detail Modal
   const [selectedSettlement, setSelectedSettlement] = useState(null);
@@ -38,6 +47,16 @@ export default function Settlements() {
   const [reconcileLoading, setReconcileLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
+  const handleMetricSelect = (metricKey) => {
+    const next = new URLSearchParams(searchParams);
+    if (activeMetric === metricKey) {
+      next.delete('metric');
+    } else {
+      next.set('metric', metricKey);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   const fetchSettlements = async (currentPage = page) => {
     setLoading(true);
     try {
@@ -49,6 +68,7 @@ export default function Settlements() {
 
       const res = await adminService.getSettlements(params);
       setSettlements(res.items || []);
+      setSummary(res.summary || null);
       setTotal(res.total || 0);
       setPage(res.page || 1);
       setTotalPages(res.total_pages || 1);
@@ -138,11 +158,17 @@ export default function Settlements() {
       ),
     },
     {
-      header: 'Gross Amount',
+      header: 'Gross Amount (GMV)',
       accessor: 'gross_amount',
       render: (row) => (
-        <span className="text-xs font-semibold text-text-primary">
-          ₹{(row.gross_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+        <span
+          className={`text-xs font-semibold ${
+            activeMetric === 'gmv'
+              ? 'text-forest bg-lime-subtle/70 px-2 py-0.5 rounded-md'
+              : 'text-text-primary'
+          }`}
+        >
+          {formatInr(row.gross_amount)}
         </span>
       ),
     },
@@ -150,17 +176,44 @@ export default function Settlements() {
       header: 'Platform Fee (2%)',
       accessor: 'platform_fee',
       render: (row) => (
-        <span className="text-xs text-text-secondary">
-          ₹{(row.platform_fee || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+        <span
+          className={`text-xs font-medium ${
+            activeMetric === 'platform_fee'
+              ? 'text-forest font-bold bg-lime-subtle/70 px-2 py-0.5 rounded-md'
+              : 'text-text-secondary'
+          }`}
+        >
+          {formatInr(row.platform_fee)}
         </span>
       ),
     },
     {
-      header: 'Net Payout',
+      header: 'Driver Fare',
+      accessor: 'rider_fare',
+      render: (row) => (
+        <span
+          className={`text-xs font-medium ${
+            activeMetric === 'driver_payout'
+              ? 'text-forest font-bold bg-lime-subtle/70 px-2 py-0.5 rounded-md'
+              : 'text-text-primary'
+          }`}
+        >
+          {formatInr(row.rider_fare ?? row.total_payout)}
+        </span>
+      ),
+    },
+    {
+      header: 'Farmer Net Payout',
       accessor: 'net_payout',
       render: (row) => (
-        <span className="text-xs font-bold text-forest">
-          ₹{(row.net_payout || row.total_payout || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+        <span
+          className={`text-xs font-bold ${
+            activeMetric === 'farmer_payout'
+              ? 'text-forest bg-lime-subtle/70 px-2 py-0.5 rounded-md'
+              : 'text-forest'
+          }`}
+        >
+          {formatInr(row.net_payout)}
         </span>
       ),
     },
@@ -208,8 +261,47 @@ export default function Settlements() {
     },
   ];
 
+  const financialCards = buildFinancialCards(summary || {});
+  const activeCardInfo = financialCards.find((c) => c.key === activeMetric);
+
   return (
     <div className="space-y-5">
+      {/* Financial Breakdown Summary Cards */}
+      {summary && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {financialCards.map((card) => (
+            <StatCard
+              key={card.key}
+              title={card.title}
+              value={card.value}
+              subtitle={card.subtitle}
+              secondaryText={card.secondaryText}
+              icon={card.icon}
+              badge={card.badge}
+              accent={card.accent}
+              active={activeMetric === card.key}
+              onClick={() => handleMetricSelect(card.key)}
+            />
+          ))}
+        </div>
+      )}
+
+      {activeCardInfo && (
+        <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 flex items-center justify-between gap-3">
+          <div>
+            <strong className="font-semibold">{activeCardInfo.title}:</strong>{' '}
+            <span>{activeCardInfo.description}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleMetricSelect(activeCardInfo.key)}
+            className="text-[11px] font-semibold text-forest hover:underline shrink-0"
+          >
+            Clear highlight
+          </button>
+        </div>
+      )}
+
       {/* Information Header */}
       <div className="p-4 bg-white rounded-xl border border-surface-border text-xs text-text-secondary flex items-start space-x-3 shadow-xs">
         <AlertCircle className="w-4 h-4 text-forest shrink-0 mt-0.5" />
@@ -232,7 +324,7 @@ export default function Settlements() {
         <div className="flex items-center space-x-3">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => handleStatusChange(e.target.value)}
             className="text-xs rounded-lg border border-surface-border px-3 py-2 bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-forest/20 focus:border-forest transition-all"
           >
             <option value="ALL">All Settlement Statuses</option>
@@ -365,7 +457,7 @@ export default function Settlements() {
         ) : selectedSettlement ? (
           <div className="space-y-6">
             {/* Top Stat Overview */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-surface-subtle/70 p-4 rounded-xl border border-surface-border text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-surface-subtle/70 p-4 rounded-xl border border-surface-border text-xs">
               <div>
                 <span className="text-text-secondary block font-medium">Status</span>
                 <div className="mt-1">
@@ -373,21 +465,27 @@ export default function Settlements() {
                 </div>
               </div>
               <div>
-                <span className="text-text-secondary block font-medium">Gross Fare</span>
+                <span className="text-text-secondary block font-medium">Gross Crop (GMV)</span>
                 <span className="font-semibold text-text-primary block mt-1">
-                  ₹{selectedSettlement.settlement.gross_amount}
+                  {formatInr(selectedSettlement.settlement.gross_amount)}
                 </span>
               </div>
               <div>
-                <span className="text-text-secondary block font-medium">Platform Fee</span>
+                <span className="text-text-secondary block font-medium">Driver Fare</span>
                 <span className="font-semibold text-text-primary block mt-1">
-                  ₹{selectedSettlement.settlement.platform_fee}
+                  {formatInr(selectedSettlement.settlement.rider_fare ?? selectedSettlement.settlement.total_payout)}
                 </span>
               </div>
               <div>
-                <span className="text-text-secondary block font-medium">Net Payout</span>
+                <span className="text-text-secondary block font-medium">Platform Fee (2%)</span>
+                <span className="font-semibold text-text-primary block mt-1">
+                  {formatInr(selectedSettlement.settlement.platform_fee)}
+                </span>
+              </div>
+              <div>
+                <span className="text-text-secondary block font-medium">Farmer Net Payout</span>
                 <span className="font-bold text-forest block mt-1">
-                  ₹{selectedSettlement.settlement.net_payout || selectedSettlement.settlement.total_payout}
+                  {formatInr(selectedSettlement.settlement.net_payout)}
                 </span>
               </div>
             </div>

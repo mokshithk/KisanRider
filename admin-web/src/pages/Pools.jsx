@@ -11,8 +11,11 @@ import DataTable from '../components/common/DataTable';
 import Badge from '../components/common/Badge';
 import ConfirmationModal from '../components/common/ConfirmationModal';
 import DetailModal from '../components/common/DetailModal';
+import { useStatusFilterParam } from '../utils/urlFilters';
 
 export default function Pools() {
+  const { statusFilter, setStatusFilter: handleStatusChange } = useStatusFilterParam();
+
   const [pools, setPools] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -21,7 +24,6 @@ export default function Pools() {
 
   // Filters
   const [cropType, setCropType] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
 
   // Detail Modal
   const [selectedPool, setSelectedPool] = useState(null);
@@ -222,14 +224,18 @@ export default function Pools() {
         <div className="flex flex-wrap items-center gap-3">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => handleStatusChange(e.target.value)}
             className="text-xs rounded-lg border border-surface-border px-3 py-2 bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-forest/20 focus:border-forest transition-all"
           >
             <option value="ALL">All Pool Statuses</option>
+            <option value="OPEN,DRIVER_ASSIGNED,LOCKED,IN_PROGRESS">Active Pools (Open / Assigned / In Progress)</option>
             <option value="OPEN">Open (Accepting Yields)</option>
+            <option value="DRIVER_ASSIGNED">Driver Assigned</option>
             <option value="LOCKED">Locked</option>
+            <option value="IN_PROGRESS">In Progress</option>
             <option value="IN_TRANSIT">In Transit</option>
             <option value="COMPLETED">Completed</option>
+            <option value="EXPIRED">Expired</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
         </div>
