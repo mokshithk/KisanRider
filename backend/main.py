@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session, joinedload
 import auth
 import config
 import crud
+import data_gov_client
 import models
 import pools.models  # noqa: F401  -- registers Pool/PoolMember/PoolStop on Base.metadata
 from pools.router import router as pools_router  # PHASE 2 -- pools endpoints
@@ -858,10 +859,7 @@ def _parse_live_records(
             continue
 
         rec_district_str = str(rec_district).strip()
-        if (
-            filter_district is not None
-            and rec_district_str.lower() != filter_district.lower()
-        ):
+        if not data_gov_client.district_matches(rec_district_str, filter_district):
             continue
 
         parsed.append({
@@ -878,7 +876,7 @@ async def _fetch_live_rates(
     district: Optional[str],
 ) -> Optional[list[dict]]:
     """
-    Try to fetch live Agmarknet rates from Data.gov.in.
+    Try to fetch live Agmarknet rates from Data.gov.in (or `DATA_GOV_PROXY_URL`).
 
     Returns the parsed list on success, or None on any failure. `district`
     = None means "all Karnataka". Failures are logged and swallowed; the
@@ -886,22 +884,14 @@ async def _fetch_live_rates(
     """
     try:
         async with httpx.AsyncClient(timeout=25.0) as client:
-            params = {
-                "api-key": api_key,
-                "format": "json",
-                # All-mode asks for a bigger page — the whole state's
-                # rate table is bigger than any one district's.
-                "limit": 500 if district is None else 100,
-                "filters[state.keyword]": "Karnataka",
-            }
-            if district is not None:
-                params["filters[district]"] = district
-
-            resp = await client.get(
-                _DATA_GOV_BASE_URL,
-                params=params,
-                headers={"User-Agent": _OVERPASS_USER_AGENT},
+            url, params, headers = data_gov_client.build_data_gov_request(
+                api_key,
+                district=district,
+                limit=500 if district is None else 100,
+                user_agent=_OVERPASS_USER_AGENT,
             )
+
+            resp = await client.get(url, params=params, headers=headers)
             print(f"[mandi-rates] filtered status={resp.status_code}")
             resp.raise_for_status()
             payload = resp.json()
@@ -909,25 +899,22 @@ async def _fetch_live_rates(
                 payload.get("records") if isinstance(payload, dict) else None
             )
 
-            # Unfiltered fallback: some districts return zero rows on the
-            # filtered endpoint even though they're present in the state
-            # feed. Retry without the district filter and match client-side.
-            # (Skipped for all-mode — that request is already unfiltered.)
+            # Unfiltered fallback within Karnataka: some districts return zero
+            # rows on the district-filtered endpoint (or use variant names like
+            # Bengaluru South). Retry the Karnataka feed and match client-side.
             if not records and district is not None:
                 print(
                     "[mandi-rates] filtered returned nothing, retrying "
-                    "unfiltered..."
+                    "Karnataka feed..."
                 )
-                resp2 = await client.get(
-                    _DATA_GOV_BASE_URL,
-                    params={
-                        "api-key": api_key,
-                        "format": "json",
-                        "limit": 500,
-                    },
-                    headers={"User-Agent": _OVERPASS_USER_AGENT},
+                url2, params2, headers2 = data_gov_client.build_data_gov_request(
+                    api_key,
+                    district=None,
+                    limit=500,
+                    user_agent=_OVERPASS_USER_AGENT,
                 )
-                print(f"[mandi-rates] unfiltered status={resp2.status_code}")
+                resp2 = await client.get(url2, params=params2, headers=headers2)
+                print(f"[mandi-rates] karnataka status={resp2.status_code}")
                 resp2.raise_for_status()
                 payload2 = resp2.json()
                 all_records = (
@@ -1007,9 +994,9 @@ async def get_mandi_rates(
     """
     selected = _normalize_district_filter(district or "")
 
-    api_key = os.environ.get("DATA_GOV_API_KEY")
+    api_key, proxy_url = data_gov_client.get_data_gov_config()
     live_rates: Optional[list[dict]] = None
-    if api_key:
+    if api_key or proxy_url:
         live_rates = await _fetch_live_rates(api_key, selected)
 
     if live_rates:
@@ -1093,8 +1080,8 @@ async def _fetch_apmc_yards(district_clean: str) -> list[dict]:
         return cached_apmc[1]
 
     # Try the live Agmarknet feed first.
-    api_key = os.environ.get("DATA_GOV_API_KEY")
-    if api_key:
+    api_key, proxy_url = data_gov_client.get_data_gov_config()
+    if api_key or proxy_url:
         live = await _fetch_live_rates(api_key, district_clean)
         if live:
             for r in live:

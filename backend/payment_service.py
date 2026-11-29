@@ -24,6 +24,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.orm import Session, joinedload
 
+import data_gov_client
 import models
 
 
@@ -191,17 +192,15 @@ def _fetch_live_karnataka_records(
     parsed: List[dict] = []
 
     try:
-        with httpx.Client(timeout=6.0) as client:
-            params: dict = {
-                "api-key": api_key,
-                "format": "json",
-                "limit": 100 if district else 500,
-                "filters[state.keyword]": "Karnataka",
-            }
-            if district and district.strip():
-                params["filters[district]"] = district.strip()
+        with httpx.Client(timeout=12.0) as client:
+            url, params, headers = data_gov_client.build_data_gov_request(
+                api_key,
+                district=district,
+                limit=100 if district else 500,
+                user_agent="KisanRiderApp/1.0",
+            )
 
-            resp = client.get(_DATA_GOV_BASE_URL, params=params, headers=headers)
+            resp = client.get(url, params=params, headers=headers)
             resp.raise_for_status()
             payload = resp.json()
             records = payload.get("records") if isinstance(payload, dict) else []
@@ -213,25 +212,22 @@ def _fetch_live_karnataka_records(
                 if state_cached and (now - state_cached[0]) < _LIVE_CACHE_TTL_SECONDS:
                     all_parsed = state_cached[1]
                 else:
-                    resp2 = client.get(
-                        _DATA_GOV_BASE_URL,
-                        params={
-                            "api-key": api_key,
-                            "format": "json",
-                            "limit": 500,
-                            "filters[state.keyword]": "Karnataka",
-                        },
-                        headers=headers,
+                    url2, params2, headers2 = data_gov_client.build_data_gov_request(
+                        api_key,
+                        district=None,
+                        limit=500,
+                        user_agent="KisanRiderApp/1.0",
                     )
+                    resp2 = client.get(url2, params=params2, headers=headers2)
                     resp2.raise_for_status()
                     payload2 = resp2.json()
                     recs2 = payload2.get("records") if isinstance(payload2, dict) else []
                     all_parsed = _parse_api_records(recs2 or [])
                     _LIVE_RATE_CACHE["__all__"] = (now, all_parsed)
 
-                d_lower = district.strip().lower()
                 district_matches = [
-                    r for r in all_parsed if r["district"].lower() == d_lower
+                    r for r in all_parsed
+                    if data_gov_client.district_matches(r["district"], district)
                 ]
                 parsed = district_matches or all_parsed
     except Exception as exc:
@@ -261,8 +257,8 @@ def resolve_delivery_crop_rate_per_kg(
     if not crop_clean:
         return FALLBACK_RATE_PER_KG, "fallback", None
 
-    api_key = (os.environ.get("DATA_GOV_API_KEY") or "").strip()
-    if not api_key:
+    api_key, proxy_url = data_gov_client.get_data_gov_config()
+    if not api_key and not proxy_url:
         return FALLBACK_RATE_PER_KG, "fallback", None
 
     records = _fetch_live_karnataka_records(api_key, district=district)

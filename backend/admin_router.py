@@ -1600,11 +1600,11 @@ async def get_admin_mandi_prices(
     if district and district.strip() and district.lower() not in ("all", "all karnataka", "karnataka"):
         district_filter = district.strip()
 
-    data_gov_key = main.os.environ.get("DATA_GOV_API_KEY")
+    data_gov_key, proxy_url = main.data_gov_client.get_data_gov_config()
     live_records = None
     source = "mock"
 
-    if data_gov_key:
+    if data_gov_key or proxy_url:
         live_records = await main._fetch_live_rates(data_gov_key, district_filter)
         if live_records:
             source = "live"
