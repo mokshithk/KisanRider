@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart'; // Needed for Call Driver
 import '../../l10n/app_strings.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import '../../widgets/crop_dropdown_field.dart';
 import '../../widgets/segmented_filter_bar.dart';
 import 'pool_models.dart';
 import 'pools_api.dart';
@@ -1258,13 +1259,14 @@ class _JoinPoolSheetState extends State<_JoinPoolSheet> {
               Text(context.tr('Join Pool'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
 
-              TextFormField(
+              CropDropdownField(
                 controller: _cropController,
                 enabled: !_isLoading,
                 decoration: InputDecoration(
                   labelText: context.tr('Crop Name'),
-                  hintText: context.tr('e.g. Tomatoes'),
+                  hintText: context.tr('Select crop'),
                   border: const OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.eco_outlined),
                 ),
                 validator: (v) => (v == null || v.trim().isEmpty) ? context.trAsync('Required') : null,
               ),

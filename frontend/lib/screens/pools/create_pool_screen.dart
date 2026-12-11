@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../l10n/app_strings.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import '../../widgets/crop_dropdown_field.dart';
 import '../../widgets/segmented_filter_bar.dart';
 import 'pool_discovery_screen.dart';
 
@@ -538,13 +539,12 @@ class _CreatePoolScreenState extends State<CreatePoolScreen> {
               Text(context.tr('Combine your harvest with nearby farmers to share transport costs.'), style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey.shade600)),
               const SizedBox(height: 24),
 
-              TextFormField(
+              CropDropdownField(
                 controller: _cropController,
                 enabled: !_isSubmitting,
-                textCapitalization: TextCapitalization.words,
                 decoration: InputDecoration(
                   labelText: context.tr('Crop Name'),
-                  hintText: context.tr('e.g. Tomatoes'),
+                  hintText: context.tr('Select crop'),
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.eco_outlined),
                 ),
