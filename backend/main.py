@@ -993,26 +993,7 @@ async def get_mandi_rates(
     state is the honest surface.
     """
     selected = _normalize_district_filter(district or "")
-
-    api_key, proxy_url = data_gov_client.get_data_gov_config()
-    live_rates: Optional[list[dict]] = None
-    if api_key or proxy_url:
-        live_rates = await _fetch_live_rates(api_key, selected)
-
-    if live_rates:
-        rates = live_rates
-        source = "live"
-    else:
-        if selected is None:
-            # All-Karnataka: merge every district's mock rates into one
-            # flat list. Each entry carries its own `district` field so
-            # the client can render it if it wants.
-            rates = []
-            for d in _MANDI_RATE_DISTRICTS:
-                rates.extend(_mock_rates_for(d))
-        else:
-            rates = _mock_rates_for(selected)
-        source = "mock"
+    rates, source = await _resolve_karnataka_rates(selected)
 
     return {
         "status": "success",
@@ -1020,6 +1001,61 @@ async def get_mandi_rates(
         "selected_district": selected,
         "available_districts": _MANDI_RATE_DISTRICTS,
         "rates": rates,
+    }
+
+
+def _all_karnataka_mock_rates() -> list[dict]:
+    """Merge every Karnataka district's mock rates into one flat list."""
+    merged: list[dict] = []
+    for d in _MANDI_RATE_DISTRICTS:
+        merged.extend(_mock_rates_for(d))
+    return merged
+
+
+async def _resolve_karnataka_rates(
+    district: Optional[str],
+) -> tuple[list[dict], str]:
+    """Fetch live Agmarknet rates or fall back to `_MOCK_MANDI_RATES`."""
+    api_key, proxy_url = data_gov_client.get_data_gov_config()
+    live_rates: Optional[list[dict]] = None
+    if api_key or proxy_url:
+        live_rates = await _fetch_live_rates(api_key, district)
+
+    if live_rates:
+        return live_rates, "live"
+
+    fallback = (
+        _all_karnataka_mock_rates()
+        if district is None
+        else _mock_rates_for(district)
+    )
+    return fallback, "mock"
+
+
+def _unique_sorted_crops(rates: list[dict]) -> list[str]:
+    """Return unique crop names (case-insensitive) sorted alphabetically."""
+    seen: dict[str, str] = {}
+    for row in rates:
+        raw = str(row.get("crop") or "").strip()
+        if not raw:
+            continue
+        key = raw.lower()
+        if key not in seen:
+            seen[key] = raw
+    return sorted(seen.values(), key=str.casefold)
+
+
+@app.get("/mandi-crops/")
+async def get_mandi_crops():
+    """
+    Unique list of Karnataka crop names from live Data.gov.in Agmarknet data,
+    falling back to all local `_MOCK_MANDI_RATES` crops if the API fails.
+    """
+    rates, source = await _resolve_karnataka_rates(None)
+    return {
+        "status": "success",
+        "source": source,
+        "crops": _unique_sorted_crops(rates),
     }
 
 
