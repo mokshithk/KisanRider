@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_strings.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
+import '../widgets/crop_dropdown_field.dart';
 import '../widgets/segmented_filter_bar.dart';
 import 'farmer_account_screen.dart';
 import 'farmer_earnings_tab.dart';
@@ -1240,13 +1241,12 @@ class _FarmerBookTransportTabState extends State<FarmerBookTransportTab> {
                       context.tr('Produce Details'),
                     ),
                     const SizedBox(height: 14),
-                    TextFormField(
+                    CropDropdownField(
                       controller: _cropController,
                       enabled: !_isSubmitting,
-                      textCapitalization: TextCapitalization.words,
                       decoration: _fieldDecoration(
                         label: context.tr('Crop Name'),
-                        hint: context.tr('e.g. Tomatoes'),
+                        hint: context.tr('Select crop'),
                         icon: Icons.eco_outlined,
                       ),
                       validator: (value) {
